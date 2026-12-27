@@ -52,6 +52,16 @@ namespace Wirelock.Analyzers
         private static void CheckType(SymbolAnalysisContext context, ImmutableHashSet<string> savedNames)
         {
             var type = (INamedTypeSymbol)context.Symbol;
+           
+            List<string> savedForType = savedNames
+                .Where(name => name.StartsWith($"{type.Name}.", StringComparison.Ordinal))
+                .ToList();
+
+            if (savedForType.Count == 0)
+            {
+                return;
+            }
+            
             var namesInCode = new HashSet<string>();
             
             foreach (IPropertySymbol property in type.GetMembers().OfType<IPropertySymbol>())
@@ -74,10 +84,9 @@ namespace Wirelock.Analyzers
                 }
             }
 
-            foreach (string savedName in savedNames)
+            foreach (string savedName in savedForType)
             {
-                if (savedName.StartsWith($"{type.Name}.", StringComparison.Ordinal)
-                    && !namesInCode.Contains(savedName))
+                if (!namesInCode.Contains(savedName))
                 {
                     context.ReportDiagnostic(Diagnostic.Create(
                         MissingRule,

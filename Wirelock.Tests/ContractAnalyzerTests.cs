@@ -85,6 +85,24 @@ public class ContractAnalyzerTests
         );
     }
     
+    [Fact]
+    public async Task TypeNotInFile_DoesNotReport()
+    {
+        await RunTest(
+            code: "public record Customer(int Id, string Name);",
+            savedNames: "Order.Id\nOrder.Total"
+        );
+    }
+
+    [Fact]
+    public async Task PropertyAdded_ReportsNotSaved()
+    {
+        await RunTest(
+            code: "public record Order(int Id, decimal Total, string {|WIRE001:Note|});",
+            savedNames: "Order.Id\nOrder.Total"
+        );
+    }
+    
     private static async Task RunTest(string code, string savedNames)
     {
         var test = new CSharpAnalyzerTest<ContractAnalyzer, DefaultVerifier>
