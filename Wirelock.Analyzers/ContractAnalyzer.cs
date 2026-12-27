@@ -61,7 +61,7 @@ namespace Wirelock.Analyzers
                     continue;
                 }
                 
-                var name = $"{type.Name}.{property.Name}";
+                var name = $"{type.Name}.{GetJsonName(property)}";
                 namesInCode.Add(name);
                 
                 if (!savedNames.Contains(name))
@@ -87,7 +87,15 @@ namespace Wirelock.Analyzers
                 }
             }
         }
+        
+        private static string GetJsonName(IPropertySymbol property)
+        {
+            AttributeData attribute = property.GetAttributes().FirstOrDefault(a =>
+                a.AttributeClass?.ToDisplayString() == "System.Text.Json.Serialization.JsonPropertyNameAttribute");
 
+            return attribute?.ConstructorArguments.FirstOrDefault().Value as string ?? property.Name;
+        }
+        
         private static ImmutableHashSet<string> ReadSavedNames(AnalyzerOptions options, CancellationToken cancellationToken)
         {
             AdditionalText file = options.AdditionalFiles

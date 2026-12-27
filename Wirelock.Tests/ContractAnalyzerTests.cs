@@ -33,6 +33,32 @@ public class ContractAnalyzerTests
         );
     }
 
+    [Fact]
+    public async Task PropertyRenamedButJsonNameKept_DoesNotReport()
+    {
+        await RunTest(
+            code: """
+                  using System.Text.Json.Serialization;
+
+                  public record Order(int Id, [property: JsonPropertyName("Total")] decimal Amount);
+                  """,
+            savedNames: "Order.Id\nOrder.Total"
+        );
+    }
+    
+    [Fact]
+    public async Task JsonNameChanged_ReportsMissingAndNotSaved()
+    {
+        await RunTest(
+            code: """
+                  using System.Text.Json.Serialization;
+
+                  public record {|WIRE002:Order|}(int Id, [property: JsonPropertyName("price")] decimal {|WIRE001:Total|});
+                  """,
+            savedNames: "Order.Id\nOrder.Total"
+        );
+    }
+
     private static async Task RunTest(string code, string savedNames)
     {
         var test = new CSharpAnalyzerTest<ContractAnalyzer, DefaultVerifier>
