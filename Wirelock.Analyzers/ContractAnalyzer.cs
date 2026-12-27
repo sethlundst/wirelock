@@ -56,7 +56,7 @@ namespace Wirelock.Analyzers
             
             foreach (IPropertySymbol property in type.GetMembers().OfType<IPropertySymbol>())
             {
-                if (property.DeclaredAccessibility != Accessibility.Public || property.IsStatic)
+                if (property.DeclaredAccessibility != Accessibility.Public || property.IsStatic || IsIgnored(property))
                 {
                     continue;
                 }
@@ -90,10 +90,32 @@ namespace Wirelock.Analyzers
         
         private static string GetJsonName(IPropertySymbol property)
         {
-            AttributeData attribute = property.GetAttributes().FirstOrDefault(a =>
-                a.AttributeClass?.ToDisplayString() == "System.Text.Json.Serialization.JsonPropertyNameAttribute");
+            AttributeData attribute = FindAttribute(property, "JsonPropertyNameAttribute");
 
             return attribute?.ConstructorArguments.FirstOrDefault().Value as string ?? property.Name;
+        }
+
+        private static bool IsIgnored(IPropertySymbol property)
+        {
+            AttributeData attribute = FindAttribute(property, "JsonIgnoreAttribute");
+
+            if (attribute == null)
+            {
+                return false;
+            }
+
+            object condition = attribute
+                .NamedArguments
+                .FirstOrDefault(a => a.Key == "Condition").Value.Value;
+
+            // 1 is JsonIgnoreCondition.Always
+            return condition == null || (int)condition == 1;
+        }
+
+        private static AttributeData FindAttribute(IPropertySymbol property, string name)
+        {
+            return property.GetAttributes().FirstOrDefault(a =>
+                a.AttributeClass?.ToDisplayString() == $"System.Text.Json.Serialization.{name}");
         }
         
         private static ImmutableHashSet<string> ReadSavedNames(AnalyzerOptions options, CancellationToken cancellationToken)

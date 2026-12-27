@@ -58,7 +58,33 @@ public class ContractAnalyzerTests
             savedNames: "Order.Id\nOrder.Total"
         );
     }
+    
+    [Fact]
+    public async Task JsonIgnoreAdded_ReportsMissing()
+    {
+        await RunTest(
+            code: """
+                  using System.Text.Json.Serialization;
 
+                  public record {|WIRE002:Order|}(int Id, [property: JsonIgnore] decimal Total);
+                  """,
+            savedNames: "Order.Id\nOrder.Total"
+        );
+    }
+
+    [Fact]
+    public async Task JsonIgnoredOnlyWhenNull_DoesNotReport()
+    {
+        await RunTest(
+            code: """
+                  using System.Text.Json.Serialization;
+
+                  public record Order(int Id, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] decimal? Total);
+                  """,
+            savedNames: "Order.Id\nOrder.Total"
+        );
+    }
+    
     private static async Task RunTest(string code, string savedNames)
     {
         var test = new CSharpAnalyzerTest<ContractAnalyzer, DefaultVerifier>
