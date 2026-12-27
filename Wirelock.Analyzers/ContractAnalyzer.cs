@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Collections.Immutable;
 using System.IO;
+using System.Threading;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Text;
@@ -34,13 +35,23 @@ namespace Wirelock.Analyzers
         {
             context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
             context.EnableConcurrentExecution();
-            context.RegisterSymbolAction(CheckType, SymbolKind.NamedType);
+            context.RegisterCompilationStartAction(OnCompilationStart);
         }
 
-        private static void CheckType(SymbolAnalysisContext context)
+        private static void OnCompilationStart(CompilationStartAnalysisContext context)
+        {
+            ImmutableHashSet<string> savedNames =
+                ReadSavedNames(context.Options, context.CancellationToken);
+            
+            context.RegisterSymbolAction(
+                symbolContext => CheckType(symbolContext, savedNames),
+                SymbolKind.NamedType
+            );
+        }
+
+        private static void CheckType(SymbolAnalysisContext context, ImmutableHashSet<string> savedNames)
         {
             var type = (INamedTypeSymbol)context.Symbol;
-            ImmutableHashSet<string> savedNames = ReadSavedNames(context);
             var namesInCode = new HashSet<string>();
             
             foreach (IPropertySymbol property in type.GetMembers().OfType<IPropertySymbol>())
@@ -77,15 +88,15 @@ namespace Wirelock.Analyzers
             }
         }
 
-        private static ImmutableHashSet<string> ReadSavedNames(SymbolAnalysisContext context)
+        private static ImmutableHashSet<string> ReadSavedNames(AnalyzerOptions options, CancellationToken cancellationToken)
         {
-            AdditionalText file = context.Options.AdditionalFiles
+            AdditionalText file = options.AdditionalFiles
                 .FirstOrDefault(f => Path.GetFileName(f.Path) == "Wirelock.txt");
-            
-            SourceText text = file?.GetText(context.CancellationToken);
 
-            return text == null 
-                ? ImmutableHashSet<string>.Empty 
+            SourceText text = file?.GetText(cancellationToken);
+
+            return text == null
+                ? ImmutableHashSet<string>.Empty
                 : text.Lines.Select(line => line.ToString().Trim()).ToImmutableHashSet();
         }
 
