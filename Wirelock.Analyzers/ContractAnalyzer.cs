@@ -84,12 +84,9 @@ namespace Wirelock.Analyzers
             
             SourceText text = file?.GetText(context.CancellationToken);
 
-            if (text == null)
-            {
-                return ImmutableHashSet<string>.Empty;
-            }
-            
-            return text.Lines.Select(line => line.ToString().Trim()).ToImmutableHashSet();
+            return text == null 
+                ? ImmutableHashSet<string>.Empty 
+                : text.Lines.Select(line => line.ToString().Trim()).ToImmutableHashSet();
         }
 
         public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics 
