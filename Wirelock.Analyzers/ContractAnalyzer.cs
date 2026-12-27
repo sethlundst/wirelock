@@ -1,4 +1,5 @@
-﻿using System.Collections.Immutable;
+﻿using System.Linq;
+using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
 
@@ -9,8 +10,8 @@ namespace Wirelock.Analyzers
     {
         private static readonly DiagnosticDescriptor Rule = new DiagnosticDescriptor(
             id: "WIRE001",
-            title: "Found a type",
-            messageFormat: "Found a type called '{0}'",
+            title: "Found a property",
+            messageFormat: "Found a property called '{0}'",
             category: "JSON",
             defaultSeverity: DiagnosticSeverity.Warning,
             isEnabledByDefault: true
@@ -25,13 +26,23 @@ namespace Wirelock.Analyzers
 
         private static void CheckType(SymbolAnalysisContext context)
         {
-            var diagnostic = Diagnostic.Create(
-                Rule,
-                context.Symbol.Locations[0],
-                context.Symbol.Name
-            );
+            var type = (INamedTypeSymbol)context.Symbol;
 
-            context.ReportDiagnostic(diagnostic);
+            foreach (var property in type.GetMembers().OfType<IPropertySymbol>())
+            {
+                if (property.DeclaredAccessibility != Accessibility.Public || property.IsStatic)
+                {
+                    continue;
+                }
+                
+                var diagnostic = Diagnostic.Create(
+                    Rule,
+                    property.Locations[0],
+                    $"{type.Name}.{property.Name}"
+                );
+
+                context.ReportDiagnostic(diagnostic);   
+            }
         }
 
         public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics 
