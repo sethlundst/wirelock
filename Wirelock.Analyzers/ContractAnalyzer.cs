@@ -62,7 +62,7 @@ namespace Wirelock.Analyzers
                 return;
             }
             
-            var namesInCode = new HashSet<string>();
+            var namesInCode = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             
             foreach (IPropertySymbol property in type.GetMembers().OfType<IPropertySymbol>())
             {
@@ -136,7 +136,9 @@ namespace Wirelock.Analyzers
 
             return text == null
                 ? ImmutableHashSet<string>.Empty
-                : text.Lines.Select(line => line.ToString().Trim()).ToImmutableHashSet();
+                : text.Lines
+                    .Select(line => line.ToString().Trim())
+                    .ToImmutableHashSet(StringComparer.OrdinalIgnoreCase);
         }
 
         public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics 

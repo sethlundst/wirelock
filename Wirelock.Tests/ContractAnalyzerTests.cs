@@ -115,4 +115,17 @@ public class ContractAnalyzerTests
         
         await test.RunAsync();
     }
+    
+    [Fact]
+    public async Task JsonNameDiffersOnlyInCase_DoesNotReport()
+    {
+        await RunTest(
+            code: """
+                  using System.Text.Json.Serialization;
+
+                  public record Order(int Id, [property: JsonPropertyName("total")] decimal Amount);
+                  """,
+            savedNames: "Order.Id\nOrder.Total"
+        );
+    }
 }
