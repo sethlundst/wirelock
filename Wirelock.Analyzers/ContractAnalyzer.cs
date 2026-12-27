@@ -1,4 +1,6 @@
-﻿using System.Linq;
+﻿using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Collections.Immutable;
 using System.IO;
 using Microsoft.CodeAnalysis;
@@ -10,10 +12,19 @@ namespace Wirelock.Analyzers
     [DiagnosticAnalyzer(LanguageNames.CSharp)]
     public class ContractAnalyzer : DiagnosticAnalyzer
     {
-        private static readonly DiagnosticDescriptor Rule = new DiagnosticDescriptor(
+        private static readonly DiagnosticDescriptor NotSavedRule = new DiagnosticDescriptor(
             id: "WIRE001",
             title: "Property not saved",
             messageFormat: "'{0}' isn't saved in Wirelock.txt",
+            category: "JSON",
+            defaultSeverity: DiagnosticSeverity.Warning,
+            isEnabledByDefault: true
+        );
+        
+        private static readonly DiagnosticDescriptor MissingRule = new DiagnosticDescriptor(
+            id: "WIRE002",
+            title: "Saved property is missing",
+            messageFormat: "'{0}' is saved in Wirelock.txt but missing from the code, so anything that reads it from your JSON could break",
             category: "JSON",
             defaultSeverity: DiagnosticSeverity.Warning,
             isEnabledByDefault: true
@@ -30,7 +41,8 @@ namespace Wirelock.Analyzers
         {
             var type = (INamedTypeSymbol)context.Symbol;
             ImmutableHashSet<string> savedNames = ReadSavedNames(context);
-
+            var namesInCode = new HashSet<string>();
+            
             foreach (IPropertySymbol property in type.GetMembers().OfType<IPropertySymbol>())
             {
                 if (property.DeclaredAccessibility != Accessibility.Public || property.IsStatic)
@@ -39,19 +51,29 @@ namespace Wirelock.Analyzers
                 }
                 
                 var name = $"{type.Name}.{property.Name}";
+                namesInCode.Add(name);
                 
-                if (savedNames.Contains(name))
+                if (!savedNames.Contains(name))
                 {
-                    continue;
+                    context.ReportDiagnostic(Diagnostic.Create(
+                        NotSavedRule, 
+                        property.Locations[0], 
+                        name
+                    ));
                 }
-                
-                var diagnostic = Diagnostic.Create(
-                    Rule,
-                    property.Locations[0],
-                    name
-                );
+            }
 
-                context.ReportDiagnostic(diagnostic);   
+            foreach (string savedName in savedNames)
+            {
+                if (savedName.StartsWith($"{type.Name}.", StringComparison.Ordinal)
+                    && !namesInCode.Contains(savedName))
+                {
+                    context.ReportDiagnostic(Diagnostic.Create(
+                        MissingRule,
+                        type.Locations[0],
+                        savedName
+                    ));
+                }
             }
         }
 
@@ -67,12 +89,10 @@ namespace Wirelock.Analyzers
                 return ImmutableHashSet<string>.Empty;
             }
             
-            var result = text.Lines.Select(line => line.ToString().Trim()).ToImmutableHashSet();
-
-            return result;
+            return text.Lines.Select(line => line.ToString().Trim()).ToImmutableHashSet();
         }
 
         public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics 
-            => ImmutableArray.Create(Rule);
+            => ImmutableArray.Create(NotSavedRule, MissingRule);
     }
 }
