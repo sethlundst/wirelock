@@ -8,6 +8,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <AdditionalFiles Include="Wirelock.txt" />
     <ProjectReference 
             Include="../Wirelock.Analyzers/Wirelock.Analyzers.csproj"
             OutputItemType="Analyzer"
