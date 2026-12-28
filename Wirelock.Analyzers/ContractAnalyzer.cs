@@ -64,21 +64,26 @@ namespace Wirelock.Analyzers
             
             var namesInCode = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             
-            foreach (IPropertySymbol property in type.GetMembers().OfType<IPropertySymbol>())
+            foreach (IPropertySymbol property in GetPublicProperties(type))
             {
-                if (property.DeclaredAccessibility != Accessibility.Public || property.IsStatic || IsIgnored(property))
+                if (IsIgnored(property))
                 {
                     continue;
                 }
-                
+
                 var name = $"{type.Name}.{GetJsonName(property)}";
                 namesInCode.Add(name);
-                
+
                 if (!savedNames.Contains(name))
                 {
+                    // An inherited property is declared in another type, so show the warning on this one
+                    Location location = SymbolEqualityComparer.Default.Equals(property.ContainingType, type)
+                        ? property.Locations[0]
+                        : type.Locations[0];
+
                     context.ReportDiagnostic(Diagnostic.Create(
-                        NotSavedRule, 
-                        property.Locations[0], 
+                        NotSavedRule,
+                        location,
                         name
                     ));
                 }
@@ -102,6 +107,25 @@ namespace Wirelock.Analyzers
             AttributeData attribute = FindAttribute(property, "JsonPropertyNameAttribute");
 
             return attribute?.ConstructorArguments.FirstOrDefault().Value as string ?? property.Name;
+        }
+        
+        private static IEnumerable<IPropertySymbol> GetPublicProperties(INamedTypeSymbol type)
+        {
+            var names = new HashSet<string>();
+
+            for (INamedTypeSymbol current = type; current != null; current = current.BaseType)
+            {
+                foreach (IPropertySymbol property in current.GetMembers().OfType<IPropertySymbol>())
+                {
+                    // An overridden property is already in names, so the base one is skipped
+                    if (property.DeclaredAccessibility == Accessibility.Public
+                        && !property.IsStatic
+                        && names.Add(property.Name))
+                    {
+                        yield return property;
+                    }
+                }
+            }
         }
 
         private static bool IsIgnored(IPropertySymbol property)

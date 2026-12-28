@@ -6,6 +6,19 @@ namespace Wirelock.Tests;
 
 public class ContractAnalyzerTests
 {
+    private static async Task RunTest(string code, string savedNames)
+    {
+        var test = new CSharpAnalyzerTest<ContractAnalyzer, DefaultVerifier>
+        {
+            TestCode = code,
+            ReferenceAssemblies = ReferenceAssemblies.Net.Net80
+        };
+
+        test.TestState.AdditionalFiles.Add(("Wirelock.txt", savedNames));
+        
+        await test.RunAsync();
+    }
+    
     [Fact]
     public async Task PropertyRenamed_ReportsMissingAndNotSaved()
     {
@@ -103,19 +116,6 @@ public class ContractAnalyzerTests
         );
     }
     
-    private static async Task RunTest(string code, string savedNames)
-    {
-        var test = new CSharpAnalyzerTest<ContractAnalyzer, DefaultVerifier>
-        {
-            TestCode = code,
-            ReferenceAssemblies = ReferenceAssemblies.Net.Net80
-        };
-
-        test.TestState.AdditionalFiles.Add(("Wirelock.txt", savedNames));
-        
-        await test.RunAsync();
-    }
-    
     [Fact]
     public async Task JsonNameDiffersOnlyInCase_DoesNotReport()
     {
@@ -126,6 +126,51 @@ public class ContractAnalyzerTests
                   public record Order(int Id, [property: JsonPropertyName("total")] decimal Amount);
                   """,
             savedNames: "Order.Id\nOrder.Total"
+        );
+    }
+    
+    [Fact]
+    public async Task PropertyInherited_DoesNotReport()
+    {
+        await RunTest(
+            code: """
+                  public record Entity(int Id);
+
+                  public record Order(int Id, decimal Total) : Entity(Id);
+                  """,
+            savedNames: "Order.Id\nOrder.Total"
+        );
+    }
+
+    [Fact]
+    public async Task InheritedPropertyNotSaved_ReportsNotSaved()
+    {
+        await RunTest(
+            code: """
+                  public record Entity(int Id);
+
+                  public record {|WIRE001:Order|}(int Id, decimal Total) : Entity(Id);
+                  """,
+            savedNames: "Order.Total"
+        );
+    }
+
+    [Fact]
+    public async Task OverriddenPropertyNotSaved_ReportsNotSavedOnce()
+    {
+        await RunTest(
+            code: """
+                  public abstract record Entity
+                  {
+                      public abstract int Id { get; }
+                  }
+
+                  public record Order(decimal Total) : Entity
+                  {
+                      public override int {|WIRE001:Id|} => 1;
+                  }
+                  """,
+            savedNames: "Order.Total"
         );
     }
 }
