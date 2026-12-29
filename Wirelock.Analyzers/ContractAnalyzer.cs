@@ -84,6 +84,7 @@ namespace Wirelock.Analyzers
                     context.ReportDiagnostic(Diagnostic.Create(
                         NotSavedRule,
                         location,
+                        ImmutableDictionary<string, string>.Empty.Add("Name", name),
                         name
                     ));
                 }
