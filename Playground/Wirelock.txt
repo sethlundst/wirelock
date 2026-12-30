@@ -1,2 +1,4 @@
+Customer.Id
+Customer.Name
 Order.Id
 Order.Total
