@@ -18,7 +18,7 @@ namespace Wirelock.CodeFixes
         private const string Title = "Save name to Wirelock.txt";
 
         public override ImmutableArray<string> FixableDiagnosticIds 
-            => ImmutableArray.Create("WIRE001");
+            => ImmutableArray.Create("WIRE001", "WIRE003");
 
         public override FixAllProvider GetFixAllProvider()
             => new SaveAllNames();
@@ -49,7 +49,7 @@ namespace Wirelock.CodeFixes
 
             IEnumerable<string> names = text.Lines
                 .Select(line => line.ToString().Trim())
-                .Concat(diagnostics.Select(diagnostic => diagnostic.Properties["Name"]))
+                .Concat(diagnostics.SelectMany(diagnostic => diagnostic.Properties["Names"].Split('\n')))
                 .Where(name => name != "")
                 .Distinct()
                 .OrderBy(name => name, StringComparer.Ordinal);

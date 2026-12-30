@@ -98,7 +98,7 @@ namespace Wirelock.Analyzers
                     context.ReportDiagnostic(Diagnostic.Create(
                         NotSavedRule,
                         location,
-                        ImmutableDictionary<string, string>.Empty.Add("Name", name),
+                        ImmutableDictionary<string, string>.Empty.Add("Names", name),
                         name
                     ));
                 }
@@ -130,9 +130,14 @@ namespace Wirelock.Analyzers
             {
                 if (!savedNames.Any(name => name.StartsWith($"{type.Name}.", StringComparison.Ordinal)))
                 {
+                    IEnumerable<string> names = GetPublicProperties(type)
+                        .Where(property => !IsIgnored(property))
+                        .Select(property => $"{type.Name}.{GetJsonName(property)}");
+
                     context.ReportDiagnostic(Diagnostic.Create(
                         TypeNotSavedRule,
                         method.Locations[0],
+                        ImmutableDictionary<string, string>.Empty.Add("Names", string.Join("\n", names)),
                         type.Name
                     ));
                 }

@@ -7,6 +7,25 @@ namespace Wirelock.Tests;
 
 public class SaveNameCodeFixTests
 {
+    private static async Task RunTest(string code, string fixedCode, string savedNames, string fixedNames)
+    {
+        var test = new CSharpCodeFixTest<ContractAnalyzer, SaveNameCodeFix, DefaultVerifier>
+        {
+            TestCode = code,
+            FixedCode = fixedCode,
+            ReferenceAssemblies = ReferenceAssemblies.Net.Net80.AddPackages([
+                new PackageIdentity("Microsoft.AspNetCore.App.Ref", "8.0.0")]),
+            // SaveNameCodeFix can only fix the whole solution at once
+            CodeFixTestBehaviors = CodeFixTestBehaviors.SkipFixAllInDocumentCheck 
+                                   | CodeFixTestBehaviors.SkipFixAllInProjectCheck
+        };
+
+        test.TestState.AdditionalFiles.Add(("Wirelock.txt", savedNames));
+        test.FixedState.AdditionalFiles.Add(("Wirelock.txt", fixedNames));
+
+        await test.RunAsync();
+    }
+    
     [Fact]
     public async Task PropertiesNotSaved_AddsThemToFile()
     {
@@ -28,23 +47,28 @@ public class SaveNameCodeFixTests
             fixedNames: "Order.Amount\nOrder.Id\nOrder.Total\n"
         );
     }
-
-    private static async Task RunTest(string code, string fixedCode, string savedNames, string fixedNames)
+    
+    [Fact]
+    public async Task TypeNotSaved_AddsItsNamesToFile()
     {
-        var test = new CSharpCodeFixTest<ContractAnalyzer, SaveNameCodeFix, DefaultVerifier>
-        {
-            TestCode = code,
-            FixedCode = fixedCode,
-            ReferenceAssemblies = ReferenceAssemblies.Net.Net80,
+        const string code = """
+                            using System.Text.Json.Serialization;
+                            using Microsoft.AspNetCore.Mvc;
 
-            // SaveNameCodeFix can only fix the whole solution at once
-            CodeFixTestBehaviors = CodeFixTestBehaviors.SkipFixAllInDocumentCheck 
-                                   | CodeFixTestBehaviors.SkipFixAllInProjectCheck
-        };
+                            public record Customer(int Id, string Name, [property: JsonIgnore] string Notes);
 
-        test.TestState.AdditionalFiles.Add(("Wirelock.txt", savedNames));
-        test.FixedState.AdditionalFiles.Add(("Wirelock.txt", fixedNames));
+                            public abstract class CustomersController : ControllerBase
+                            {
+                                [HttpGet]
+                                public abstract Customer {|WIRE003:Get|}();
+                            }
+                            """;
 
-        await test.RunAsync();
+        await RunTest(
+            code: code,
+            fixedCode: code.Replace("{|WIRE003:Get|}", "Get"),
+            savedNames: "Order.Id",
+            fixedNames: "Customer.Id\nCustomer.Name\nOrder.Id\n"
+        );
     }
 }
