@@ -1,4 +1,6 @@
-﻿using Microsoft.CodeAnalysis.CSharp.Testing;
+﻿using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Testing;
 using Microsoft.CodeAnalysis.Testing;
 using Wirelock.Analyzers;
 
@@ -6,7 +8,7 @@ namespace Wirelock.Tests;
 
 public class ContractAnalyzerTests
 {
-    private static async Task RunTest(string code, string savedNames)
+    private static async Task RunTest(string code, string savedNames, string? otherProject = null)
     {
         var test = new CSharpAnalyzerTest<ContractAnalyzer, DefaultVerifier>
         {
@@ -16,8 +18,29 @@ public class ContractAnalyzerTests
         };
 
         test.TestState.AdditionalFiles.Add(("Wirelock.txt", savedNames));
-        
+
+        if (otherProject != null)
+        {
+            test.TestState.AdditionalReferences.Add(await BuildProject(otherProject));
+        }
+
         await test.RunAsync();
+    }
+
+    // dotnet build gives the compiler other projects as DLLs, so this does the same
+    private static async Task<MetadataReference> BuildProject(string code)
+    {
+        var project = CSharpCompilation.Create(
+            "OtherProject",
+            [CSharpSyntaxTree.ParseText(code)],
+            await ReferenceAssemblies.Net.Net80.ResolveAsync(LanguageNames.CSharp, CancellationToken.None),
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
+
+        using var dll = new MemoryStream();
+        Assert.True(project.Emit(dll).Success);
+
+        return MetadataReference.CreateFromImage(dll.ToArray());
     }
     
     [Fact]
@@ -231,6 +254,42 @@ public class ContractAnalyzerTests
                   }
                   """,
             savedNames: "Order.Id\nOrder.Total"
+        );
+    }
+    
+    [Fact]
+    public async Task UnsavedTypeFromAnotherProject_ReportsTypeNotSaved()
+    {
+        await RunTest(
+            code: """
+                  using Microsoft.AspNetCore.Mvc;
+
+                  public abstract class SuppliersController : ControllerBase
+                  {
+                      [HttpGet]
+                      public abstract Supplier {|WIRE003:Get|}();
+                  }
+                  """,
+            savedNames: "Order.Id\nOrder.Total",
+            otherProject: "public record Supplier(int Id, string Name);"
+        );
+    }
+
+    [Fact]
+    public async Task PropertyRemovedInAnotherProject_ReportsMissing()
+    {
+        await RunTest(
+            code: """
+                  using Microsoft.AspNetCore.Mvc;
+
+                  public abstract class SuppliersController : ControllerBase
+                  {
+                      [HttpGet]
+                      public abstract Supplier {|WIRE002:Get|}();
+                  }
+                  """,
+            savedNames: "Supplier.Id\nSupplier.Name",
+            otherProject: "public record Supplier(int Id);"
         );
     }
 }

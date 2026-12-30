@@ -53,20 +53,25 @@ namespace Wirelock.Analyzers
                 ReadSavedNames(context.Options, context.CancellationToken);
             
             context.RegisterSymbolAction(
-                symbolContext => CheckType(symbolContext, savedNames),
+                symbolContext => CheckType(
+                    symbolContext,
+                    (INamedTypeSymbol)symbolContext.Symbol,
+                    savedNames
+                ),
                 SymbolKind.NamedType
             );
-            
+
             context.RegisterSymbolAction(
                 symbolContext => CheckEndpoint(symbolContext, savedNames),
                 SymbolKind.Method
             );
         }
 
-        private static void CheckType(SymbolAnalysisContext context, ImmutableHashSet<string> savedNames)
+        private static void CheckType(
+            SymbolAnalysisContext context, 
+            INamedTypeSymbol type, 
+            ImmutableHashSet<string> savedNames)
         {
-            var type = (INamedTypeSymbol)context.Symbol;
-           
             List<string> savedForType = savedNames
                 .Where(name => name.StartsWith($"{type.Name}.", StringComparison.Ordinal))
                 .ToList();
@@ -90,11 +95,11 @@ namespace Wirelock.Analyzers
 
                 if (!savedNames.Contains(name))
                 {
-                    // An inherited property is declared in another type, so show the warning on this one
-                    Location location = SymbolEqualityComparer.Default.Equals(property.ContainingType, type)
+                    // If the property is declared somewhere else, show the warning on this type or endpoint
+                    Location location = SymbolEqualityComparer.Default.Equals(property.ContainingType, context.Symbol)
                         ? property.Locations[0]
-                        : type.Locations[0];
-
+                        : context.Symbol.Locations[0];
+                    
                     context.ReportDiagnostic(Diagnostic.Create(
                         NotSavedRule,
                         location,
@@ -110,7 +115,7 @@ namespace Wirelock.Analyzers
                 {
                     context.ReportDiagnostic(Diagnostic.Create(
                         MissingRule,
-                        type.Locations[0],
+                        context.Symbol.Locations[0],
                         savedName
                     ));
                 }
@@ -141,6 +146,11 @@ namespace Wirelock.Analyzers
                         type.Name
                     ));
                 }
+                else if (!SymbolEqualityComparer.Default.Equals(type.ContainingAssembly, method.ContainingAssembly))
+                {
+                    // Roslyn only gives CheckType the types in this project
+                    CheckType(context, type, savedNames);
+                }
             }
         }
 
@@ -161,7 +171,7 @@ namespace Wirelock.Analyzers
 
             if (type is INamedTypeSymbol namedType)
             {
-                if (namedType.Locations.Any(location => location.IsInSource) && GetPublicProperties(namedType).Any())
+                if (!IsFrameworkType(namedType) && GetPublicProperties(namedType).Any())
                 {
                     yield return namedType;
                 }
@@ -171,6 +181,14 @@ namespace Wirelock.Analyzers
                     yield return innerType;
                 }
             }
+        }
+        
+        // Types that come with .NET, such as Task and List, are in System or Microsoft namespaces
+        private static bool IsFrameworkType(INamedTypeSymbol type)
+        {
+            string firstPart = type.ContainingNamespace?.ToDisplayString().Split('.')[0];
+
+            return firstPart == "System" || firstPart == "Microsoft";
         }
         
         private static string GetJsonName(IPropertySymbol property)
