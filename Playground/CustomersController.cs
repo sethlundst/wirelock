@@ -3,7 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 public record Customer(int Id, string Name);
 
 [ApiController]
-[Route("[customers]")]
+[Route("customers")]
 public class CustomersController : ControllerBase
 {
     [HttpGet("{id}")]
