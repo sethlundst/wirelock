@@ -11,7 +11,8 @@ public class ContractAnalyzerTests
         var test = new CSharpAnalyzerTest<ContractAnalyzer, DefaultVerifier>
         {
             TestCode = code,
-            ReferenceAssemblies = ReferenceAssemblies.Net.Net80
+            ReferenceAssemblies = ReferenceAssemblies.Net.Net80.AddPackages([
+                new PackageIdentity("Microsoft.AspNetCore.App.Ref", "8.0.0")])
         };
 
         test.TestState.AdditionalFiles.Add(("Wirelock.txt", savedNames));
@@ -171,6 +172,65 @@ public class ContractAnalyzerTests
                   }
                   """,
             savedNames: "Order.Total"
+        );
+    }
+    
+    [Theory]
+    [InlineData("Customer")]
+    [InlineData("Customer[]")]
+    [InlineData("Task<ActionResult<List<Customer>>>")]
+    public async Task EndpointReturnsUnsavedType_ReportsTypeNotSaved(string returnType)
+    {
+        await RunTest(
+            code: $$"""
+                    using System.Collections.Generic;
+                    using System.Threading.Tasks;
+                    using Microsoft.AspNetCore.Mvc;
+
+                    public record Customer(int Id, string Name);
+
+                    public abstract class CustomersController : ControllerBase
+                    {
+                        [HttpGet]
+                        public abstract {{returnType}} {|WIRE003:Get|}();
+                    }
+                    """,
+            savedNames: "Order.Id\nOrder.Total"
+        );
+    }
+
+    [Fact]
+    public async Task EndpointReturnsSavedType_DoesNotReport()
+    {
+        await RunTest(
+            code: """
+                  using Microsoft.AspNetCore.Mvc;
+
+                  public record Order(int Id, decimal Total);
+
+                  public abstract class OrdersController : ControllerBase
+                  {
+                      [HttpGet]
+                      public abstract Order Get();
+                  }
+                  """,
+            savedNames: "Order.Id\nOrder.Total"
+        );
+    }
+
+    [Fact]
+    public async Task MethodIsNotEndpoint_DoesNotReport()
+    {
+        await RunTest(
+            code: """
+                  public record Customer(int Id, string Name);
+
+                  public abstract class CustomerService
+                  {
+                      public abstract Customer Get();
+                  }
+                  """,
+            savedNames: "Order.Id\nOrder.Total"
         );
     }
 }

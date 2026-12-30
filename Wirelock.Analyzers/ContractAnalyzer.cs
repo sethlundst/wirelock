@@ -31,6 +31,15 @@ namespace Wirelock.Analyzers
             isEnabledByDefault: true
         );
         
+        private static readonly DiagnosticDescriptor TypeNotSavedRule = new DiagnosticDescriptor(
+            id: "WIRE003",
+            title: "Type not saved",
+            messageFormat: "'{0}' is returned by your API but isn't saved in Wirelock.txt",
+            category: "JSON",
+            defaultSeverity: DiagnosticSeverity.Warning,
+            isEnabledByDefault: true
+        );
+        
         public override void Initialize(AnalysisContext context)
         {
             context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
@@ -46,6 +55,11 @@ namespace Wirelock.Analyzers
             context.RegisterSymbolAction(
                 symbolContext => CheckType(symbolContext, savedNames),
                 SymbolKind.NamedType
+            );
+            
+            context.RegisterSymbolAction(
+                symbolContext => CheckEndpoint(symbolContext, savedNames),
+                SymbolKind.Method
             );
         }
 
@@ -99,6 +113,57 @@ namespace Wirelock.Analyzers
                         type.Locations[0],
                         savedName
                     ));
+                }
+            }
+        }
+        
+        private static void CheckEndpoint(SymbolAnalysisContext context, ImmutableHashSet<string> savedNames)
+        {
+            var method = (IMethodSymbol)context.Symbol;
+
+            if (!IsEndpoint(method))
+            {
+                return;
+            }
+
+            foreach (INamedTypeSymbol type in FindOwnTypes(method.ReturnType))
+            {
+                if (!savedNames.Any(name => name.StartsWith($"{type.Name}.", StringComparison.Ordinal)))
+                {
+                    context.ReportDiagnostic(Diagnostic.Create(
+                        TypeNotSavedRule,
+                        method.Locations[0],
+                        type.Name
+                    ));
+                }
+            }
+        }
+
+        // [HttpGet], [HttpPost] et al. all inherit from HttpMethodAttribute
+        private static bool IsEndpoint(IMethodSymbol method)
+        {
+            return method.GetAttributes().Any(a =>
+                a.AttributeClass?.BaseType?.ToDisplayString() == "Microsoft.AspNetCore.Mvc.Routing.HttpMethodAttribute");
+        }
+
+        // Looks inside types such as Task<ActionResult<List<Order>>> to find Order
+        private static IEnumerable<INamedTypeSymbol> FindOwnTypes(ITypeSymbol type)
+        {
+            if (type is IArrayTypeSymbol array)
+            {
+                type = array.ElementType;
+            }
+
+            if (type is INamedTypeSymbol namedType)
+            {
+                if (namedType.Locations.Any(location => location.IsInSource) && GetPublicProperties(namedType).Any())
+                {
+                    yield return namedType;
+                }
+
+                foreach (INamedTypeSymbol innerType in namedType.TypeArguments.SelectMany(FindOwnTypes))
+                {
+                    yield return innerType;
                 }
             }
         }
@@ -167,6 +232,6 @@ namespace Wirelock.Analyzers
         }
 
         public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics 
-            => ImmutableArray.Create(NotSavedRule, MissingRule);
+            => ImmutableArray.Create(NotSavedRule, MissingRule, TypeNotSavedRule);
     }
 }
