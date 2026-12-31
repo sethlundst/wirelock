@@ -292,4 +292,22 @@ public class ContractAnalyzerTests
             otherProject: "public record Supplier(int Id);"
         );
     }
+    
+    [Theory]
+    [InlineData("public string Note { set { } }")]
+    [InlineData("public string Note { private get; set; }")]
+    [InlineData("public string this[int index] => null;")]
+    public async Task PropertyNotInJson_DoesNotReport(string property)
+    {
+        await RunTest(
+            code: $$"""
+                    public class Order
+                    {
+                        public int Id { get; set; }
+                        {{property}}
+                    }
+                    """,
+            savedNames: "Order.Id"
+        );
+    }
 }

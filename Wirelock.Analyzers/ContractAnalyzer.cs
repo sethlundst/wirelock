@@ -207,8 +207,9 @@ namespace Wirelock.Analyzers
                 foreach (IPropertySymbol property in current.GetMembers().OfType<IPropertySymbol>())
                 {
                     // An overridden property is already in names, so the base one is skipped
-                    if (property.DeclaredAccessibility == Accessibility.Public
+                    if (property.GetMethod?.DeclaredAccessibility == Accessibility.Public
                         && !property.IsStatic
+                        && !property.IsIndexer
                         && names.Add(property.Name))
                     {
                         yield return property;
