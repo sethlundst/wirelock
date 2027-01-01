@@ -9,6 +9,7 @@
         <Description>Warns you when a C# change would break your API's JSON.</Description>
         <PackageTags>analyzer;roslyn;json;api;breaking-changes;aspnetcore</PackageTags>
         <RepositoryUrl>https://github.com/sethlundst/wirelock</RepositoryUrl>
+        <PackageLicenseExpression>MIT</PackageLicenseExpression>
         <DevelopmentDependency>true</DevelopmentDependency>
         <IncludeBuildOutput>false</IncludeBuildOutput>
         <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
