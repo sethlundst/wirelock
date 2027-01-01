@@ -71,4 +71,32 @@ public class SaveNameCodeFixTests
             fixedNames: "Customer.Id\nCustomer.Name\nOrder.Id\n"
         );
     }
+    
+    [Theory]
+    [InlineData("List<Order>")]
+    [InlineData("Dictionary<string, Order>")]
+    public async Task CustomListNotSaved_AddsItemNamesToFile(string baseType)
+    {
+        var code = $$"""
+                     using System.Collections.Generic;
+                     using Microsoft.AspNetCore.Mvc;
+
+                     public record Order(int Id, decimal Total);
+
+                     public class OrderList : {{baseType}} { }
+
+                     public abstract class OrdersController : ControllerBase
+                     {
+                         [HttpGet]
+                         public abstract OrderList {|WIRE003:Get|}();
+                     }
+                     """;
+
+        await RunTest(
+            code: code,
+            fixedCode: code.Replace("{|WIRE003:Get|}", "Get"),
+            savedNames: "Customer.Id",
+            fixedNames: "Customer.Id\nOrder.Id\nOrder.Total\n"
+        );
+    }
 }

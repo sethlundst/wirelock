@@ -85,13 +85,8 @@ namespace Wirelock.Analyzers
             
             var namesInCode = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             
-            foreach (IPropertySymbol property in GetPublicProperties(type))
+            foreach (IPropertySymbol property in GetJsonProperties(type))
             {
-                if (IsIgnored(property))
-                {
-                    continue;
-                }
-
                 var name = $"{type.Name}.{GetJsonName(property)}";
                 namesInCode.Add(name);
 
@@ -183,8 +178,7 @@ namespace Wirelock.Analyzers
             {
                 if (!savedNames.Any(name => name.StartsWith($"{type.Name}.", StringComparison.Ordinal)))
                 {
-                    IEnumerable<string> names = GetPublicProperties(type)
-                        .Where(property => !IsIgnored(property))
+                    IEnumerable<string> names = GetJsonProperties(type)
                         .Select(property => $"{type.Name}.{GetJsonName(property)}");
 
                     context.ReportDiagnostic(Diagnostic.Create(
@@ -214,7 +208,8 @@ namespace Wirelock.Analyzers
             var ownTypes = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
             AddOwnTypes(returnType, ownTypes);
 
-            return ownTypes;
+            // Lists and enums have no names to save
+            return ownTypes.Where(type => GetJsonProperties(type).Any());
         }
 
         private static void AddOwnTypes(ITypeSymbol type, HashSet<INamedTypeSymbol> ownTypes)
@@ -231,16 +226,26 @@ namespace Wirelock.Analyzers
                 }
 
                 // Add returns false for a type it already has, so a type that contains itself doesn't loop forever
-                if (!IsFrameworkType(namedType)
-                    && GetPublicProperties(namedType).Any()
-                    && ownTypes.Add(namedType.OriginalDefinition))
+                if (!IsFrameworkType(namedType) && ownTypes.Add(namedType.OriginalDefinition))
                 {
-                    foreach (IPropertySymbol property in GetPublicProperties(namedType).Where(p => !IsIgnored(p)))
+                    // A type that inherits from List<Order> implements IEnumerable<Order>, so this finds Order
+                    foreach (INamedTypeSymbol list in GetListInterfaces(namedType))
+                    {
+                        AddOwnTypes(list, ownTypes);
+                    }
+
+                    foreach (IPropertySymbol property in GetJsonProperties(namedType))
                     {
                         AddOwnTypes(property.Type, ownTypes);
                     }
                 }
             }
+        }
+
+        // Every list and dictionary implements IEnumerable
+        private static IEnumerable<INamedTypeSymbol> GetListInterfaces(INamedTypeSymbol type)
+        {
+            return type.AllInterfaces.Where(i => i.Name == "IEnumerable");
         }
         
         // Types that come with .NET, such as Task and List, are in System or Microsoft namespaces
@@ -258,8 +263,14 @@ namespace Wirelock.Analyzers
             return attribute?.ConstructorArguments.FirstOrDefault().Value as string ?? property.Name;
         }
         
-        private static IEnumerable<IPropertySymbol> GetPublicProperties(INamedTypeSymbol type)
+        private static IEnumerable<IPropertySymbol> GetJsonProperties(INamedTypeSymbol type)
         {
+            // The JSON for a list has its items, not its own properties such as Count
+            if (GetListInterfaces(type).Any())
+            {
+                yield break;
+            }
+
             var names = new HashSet<string>();
 
             for (INamedTypeSymbol current = type; current != null; current = current.BaseType)
@@ -270,14 +281,15 @@ namespace Wirelock.Analyzers
                     if (property.GetMethod?.DeclaredAccessibility == Accessibility.Public
                         && !property.IsStatic
                         && !property.IsIndexer
-                        && names.Add(property.Name))
+                        && names.Add(property.Name)
+                        && !IsIgnored(property))
                     {
                         yield return property;
                     }
                 }
             }
         }
-
+        
         private static bool IsIgnored(IPropertySymbol property)
         {
             AttributeData attribute = FindAttribute(property, "JsonIgnoreAttribute");
