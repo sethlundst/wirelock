@@ -310,4 +310,67 @@ public class ContractAnalyzerTests
             savedNames: "Order.Id"
         );
     }
+    
+    [Fact]
+    public async Task UnsavedTypeInsideSavedType_ReportsTypeNotSaved()
+    {
+        await RunTest(
+            code: """
+                  using System.Collections.Generic;
+                  using Microsoft.AspNetCore.Mvc;
+
+                  public record Item(string Name, int Quantity);
+
+                  public record Order(int Id, List<Item> Items);
+
+                  public abstract class OrdersController : ControllerBase
+                  {
+                      [HttpGet]
+                      public abstract Order {|WIRE003:Get|}();
+                  }
+                  """,
+            savedNames: "Order.Id\nOrder.Items"
+        );
+    }
+
+    [Fact]
+    public async Task TypeContainsItself_ReportsTypeNotSavedOnce()
+    {
+        await RunTest(
+            code: """
+                  using Microsoft.AspNetCore.Mvc;
+
+                  public record Employee(int Id, Employee Manager);
+
+                  public abstract class EmployeesController : ControllerBase
+                  {
+                      [HttpGet]
+                      public abstract Employee {|WIRE003:Get|}();
+                  }
+                  """,
+            savedNames: "Order.Id\nOrder.Total"
+        );
+    }
+
+    [Fact]
+    public async Task TypeOnlyInIgnoredProperty_DoesNotReport()
+    {
+        await RunTest(
+            code: """
+                  using System.Text.Json.Serialization;
+                  using Microsoft.AspNetCore.Mvc;
+
+                  public record Customer(int Id, string Name);
+
+                  public record Order(int Id, [property: JsonIgnore] Customer Customer);
+
+                  public abstract class OrdersController : ControllerBase
+                  {
+                      [HttpGet]
+                      public abstract Order Get();
+                  }
+                  """,
+            savedNames: "Order.Id"
+        );
+    }
 }

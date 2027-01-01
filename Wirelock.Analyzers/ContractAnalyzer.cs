@@ -161,24 +161,36 @@ namespace Wirelock.Analyzers
                 a.AttributeClass?.BaseType?.ToDisplayString() == "Microsoft.AspNetCore.Mvc.Routing.HttpMethodAttribute");
         }
 
-        // Looks inside types such as Task<ActionResult<List<Order>>> to find Order
-        private static IEnumerable<INamedTypeSymbol> FindOwnTypes(ITypeSymbol type)
+        private static IEnumerable<INamedTypeSymbol> FindOwnTypes(ITypeSymbol returnType)
+        {
+            var ownTypes = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
+            AddOwnTypes(returnType, ownTypes);
+
+            return ownTypes;
+        }
+
+        private static void AddOwnTypes(ITypeSymbol type, HashSet<INamedTypeSymbol> ownTypes)
         {
             if (type is IArrayTypeSymbol array)
             {
-                type = array.ElementType;
+                AddOwnTypes(array.ElementType, ownTypes);
             }
-
-            if (type is INamedTypeSymbol namedType)
+            else if (type is INamedTypeSymbol namedType)
             {
-                if (!IsFrameworkType(namedType) && GetPublicProperties(namedType).Any())
+                foreach (ITypeSymbol argument in namedType.TypeArguments)
                 {
-                    yield return namedType;
+                    AddOwnTypes(argument, ownTypes);
                 }
 
-                foreach (INamedTypeSymbol innerType in namedType.TypeArguments.SelectMany(FindOwnTypes))
+                // Add returns false for a type it already has, so a type that contains itself doesn't loop forever
+                if (!IsFrameworkType(namedType)
+                    && GetPublicProperties(namedType).Any()
+                    && ownTypes.Add(namedType.OriginalDefinition))
                 {
-                    yield return innerType;
+                    foreach (IPropertySymbol property in GetPublicProperties(namedType).Where(p => !IsIgnored(p)))
+                    {
+                        AddOwnTypes(property.Type, ownTypes);
+                    }
                 }
             }
         }
