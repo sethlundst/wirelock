@@ -1,0 +1,9 @@
+<Project>
+    <ItemGroup>
+        <!-- dotnet format sets DesignTimeBuild, so the save command can create Wirelock.txt the first time you run it -->
+        <AdditionalFiles
+                Include="$(MSBuildProjectDirectory)/Wirelock.txt"
+                Condition="Exists('$(MSBuildProjectDirectory)/Wirelock.txt') Or '$(DesignTimeBuild)' == 'true'"
+        />
+    </ItemGroup>
+</Project>
