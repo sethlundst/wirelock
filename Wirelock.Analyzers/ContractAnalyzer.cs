@@ -1,11 +1,13 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using System.IO;
 using System.Threading;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
+using Microsoft.CodeAnalysis.Operations;
 using Microsoft.CodeAnalysis.Text;
 
 namespace Wirelock.Analyzers
@@ -61,8 +63,8 @@ namespace Wirelock.Analyzers
                 SymbolKind.NamedType
             );
 
-            context.RegisterSymbolAction(
-                symbolContext => CheckEndpoint(symbolContext, savedNames),
+            context.RegisterSymbolStartAction(
+                startContext => OnMethodStart(startContext, savedNames),
                 SymbolKind.Method
             );
         }
@@ -122,7 +124,8 @@ namespace Wirelock.Analyzers
             }
         }
         
-        private static void CheckEndpoint(SymbolAnalysisContext context, ImmutableHashSet<string> savedNames)
+        // Collects the types an endpoint returns, then checks them at the end of the method
+        private static void OnMethodStart(SymbolStartAnalysisContext context, ImmutableHashSet<string> savedNames)
         {
             var method = (IMethodSymbol)context.Symbol;
 
@@ -131,7 +134,52 @@ namespace Wirelock.Analyzers
                 return;
             }
 
-            foreach (INamedTypeSymbol type in FindOwnTypes(method.ReturnType))
+            // Roslyn can call AddResultType from several threads at once, so this can't be a List
+            var returnedTypes = new ConcurrentBag<ITypeSymbol> { method.ReturnType };
+
+            context.RegisterOperationAction(
+                operationContext => AddResultType((IArgumentOperation)operationContext.Operation, returnedTypes),
+                OperationKind.Argument
+            );
+
+            context.RegisterSymbolEndAction(
+                endContext => CheckEndpoint(endContext, returnedTypes, savedNames)
+            );
+        }
+
+        // What ASP.NET Core calls the returned object in Ok(value), BadRequest(error) and Json(data)
+        private static readonly string[] ResultParameters = { "value", "error", "data" };
+
+        private static void AddResultType(IArgumentOperation argument, ConcurrentBag<ITypeSymbol> returnedTypes)
+        {
+            IParameterSymbol parameter = argument.Parameter;
+
+            if (!ResultParameters.Contains(parameter?.Name)
+                || parameter.ContainingNamespace.ToDisplayString() != "Microsoft.AspNetCore.Mvc")
+            {
+                return;
+            }
+
+            // Ok takes an object, so this finds the type before it was converted to one
+            ITypeSymbol type = argument.Value is IConversionOperation conversion
+                ? conversion.Operand.Type
+                : argument.Value.Type;
+
+            returnedTypes.Add(type);
+        }
+
+        private static void CheckEndpoint(
+            SymbolAnalysisContext context,
+            IEnumerable<ITypeSymbol> returnedTypes,
+            ImmutableHashSet<string> savedNames)
+        {
+            // new { order.Id } makes a type with no name, so there's nothing to save it as
+            IEnumerable<INamedTypeSymbol> types = returnedTypes
+                .SelectMany(FindOwnTypes)
+                .Where(type => !type.IsAnonymousType)
+                .Distinct<INamedTypeSymbol>(SymbolEqualityComparer.Default);
+
+            foreach (INamedTypeSymbol type in types)
             {
                 if (!savedNames.Any(name => name.StartsWith($"{type.Name}.", StringComparison.Ordinal)))
                 {
@@ -141,19 +189,19 @@ namespace Wirelock.Analyzers
 
                     context.ReportDiagnostic(Diagnostic.Create(
                         TypeNotSavedRule,
-                        method.Locations[0],
+                        context.Symbol.Locations[0],
                         ImmutableDictionary<string, string>.Empty.Add("Names", string.Join("\n", names)),
                         type.Name
                     ));
                 }
-                else if (!SymbolEqualityComparer.Default.Equals(type.ContainingAssembly, method.ContainingAssembly))
+                else if (!SymbolEqualityComparer.Default.Equals(type.ContainingAssembly, context.Symbol.ContainingAssembly))
                 {
                     // Roslyn only gives CheckType the types in this project
                     CheckType(context, type, savedNames);
                 }
             }
         }
-
+        
         // [HttpGet], [HttpPost] et al. all inherit from HttpMethodAttribute
         private static bool IsEndpoint(IMethodSymbol method)
         {

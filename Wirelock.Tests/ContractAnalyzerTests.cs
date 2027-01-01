@@ -373,4 +373,28 @@ public class ContractAnalyzerTests
             savedNames: "Order.Id"
         );
     }
+    
+    [Theory]
+    [InlineData("IActionResult", "Ok(new Order(7, 99.5m))")]
+    [InlineData("IActionResult", "BadRequest(new Order(7, 99.5m))")]
+    [InlineData("IActionResult", "Json(new Order(7, 99.5m))")]
+    [InlineData("IActionResult", "Ok(new { Order = new Order(7, 99.5m) })")]
+    [InlineData("ActionResult<Order>", "Ok(new Order(7, 99.5m))")]
+    public async Task EndpointPassesUnsavedTypeToResult_ReportsTypeNotSaved(string returnType, string result)
+    {
+        await RunTest(
+            code: $$"""
+                    using Microsoft.AspNetCore.Mvc;
+
+                    public record Order(int Id, decimal Total);
+
+                    public class OrdersController : Controller
+                    {
+                        [HttpGet]
+                        public {{returnType}} {|WIRE003:Get|}() => {{result}};
+                    }
+                    """,
+            savedNames: "Customer.Id\nCustomer.Name"
+        );
+    }
 }
